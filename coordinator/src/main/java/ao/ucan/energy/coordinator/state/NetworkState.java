@@ -12,10 +12,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Estado distribuído visto pelo Coordinator. É eventualmente consistente: reconstrói-se a partir dos snapshots,
- * e depois de um reinício recupera tudo num tick.
- * - Duplicados: conjunto dos últimos 10 000 eventIds.
- * - Fora de ordem / atrasados: um seq <= último seq aceite do nó é descartado (ConcurrentHashMap.compute é atómico por nó).
+ * Estado distribuído visto pelo Coordinator (eventualmente consistente, reconstruído a partir dos snapshots).
+ * - Duplicados: janela dos últimos 10 000 eventIds.
+ * - Atrasados / fora de ordem: seq <= último seq aceite -> descartado (compute atómico por nó).
+ * - Disponibilidade: nós e Central sem estado há mais de timeoutMs -> offline.
  */
 @Component
 public class NetworkState {
@@ -32,7 +32,7 @@ public class NetworkState {
 
     public NetworkState(OperationLog oplog) { this.oplog = oplog; }
 
-    public record CentralView(CentralState state, long lastSeq, long lastSeenMillis) { }
+    public record CentralView(CentralState state, long lastSeq, long lastSeenMillis, boolean online) { }
     public record Stats(long accepted, long duplicates, long outOfOrder, long invalid) { }
 
     public boolean isDuplicate(String eventId) {
@@ -64,11 +64,11 @@ public class NetworkState {
     public synchronized void applyCentral(CentralEvent e) {
         if (central != null && e.seq() <= central.lastSeq()) { outOfOrder.incrementAndGet(); return; }
         if (central == null) oplog.add("Central registada");
-        central = new CentralView(e.payload(), e.seq(), System.currentTimeMillis());
+        else if (!central.online()) oplog.add("Central RECUPERADA");
+        central = new CentralView(e.payload(), e.seq(), System.currentTimeMillis(), true);
         accepted.incrementAndGet();
     }
 
-    /** Marca como indisponíveis os nós sem snapshot há mais de timeoutMs. Devolve os que mudaram agora. */
     public List<String> markStaleOffline(long now, long timeoutMs) {
         List<String> changed = new ArrayList<>();
         for (String id : nodes.keySet()) {
@@ -82,6 +82,15 @@ public class NetworkState {
         return changed;
     }
 
+    /** true se a Central passou agora a indisponível. */
+    public synchronized boolean markCentralOfflineIfStale(long now, long timeoutMs) {
+        if (central != null && central.online() && now - central.lastSeenMillis() > timeoutMs) {
+            central = new CentralView(central.state(), central.lastSeq(), central.lastSeenMillis(), false);
+            return true;
+        }
+        return false;
+    }
+
     public List<NodeView> onlineNodes() {
         return nodes.values().stream().filter(NodeView::online)
                 .sorted(Comparator.comparing(NodeView::nodeId)).toList();
@@ -93,7 +102,7 @@ public class NetworkState {
 
     public CentralState liveCentral(long now, long timeoutMs) {
         CentralView c = central;
-        return c != null && now - c.lastSeenMillis() <= timeoutMs ? c.state() : null;
+        return c != null && c.online() && now - c.lastSeenMillis() <= timeoutMs ? c.state() : null;
     }
 
     public CentralView centralView() { return central; }

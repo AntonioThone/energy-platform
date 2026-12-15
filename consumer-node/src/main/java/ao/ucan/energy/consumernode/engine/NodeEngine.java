@@ -13,11 +13,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** Relógio simulado + um monitor por nó: o tick, as alterações via API e as alocações da rede nunca se cruzam. */
+/**
+ * Relógio simulado + um monitor por nó: o tick, a API e as alocações nunca se cruzam.
+ * Orçamento por tick: depois da operação local, cada bateria só pode descarregar/carregar o que resta do seu limite em kW x horas.
+ * Mesmo que cheguem duas propostas para o mesmo tick, o limite físico nunca é ultrapassado.
+ */
 @Service
 public class NodeEngine {
     private final DeviceRepository repo;
@@ -26,6 +29,7 @@ public class NodeEngine {
     private final int startHour;
     private final double hoursPerTick;
     private final AtomicLong tick = new AtomicLong();
+    private final Map<String, double[]> budget = new HashMap<>();   // id -> {descarga restante kWh, carga restante kWh}
     private volatile NodeBalance last;
     private volatile NodeAllocation lastAllocation;
 
@@ -44,12 +48,21 @@ public class NodeEngine {
         long t = tick.incrementAndGet();
         List<Device> devices = repo.findAll();
         BalanceResult result = calculator.calculate(devices, hourOf(t), hoursPerTick);
+
+        budget.clear();
         List<Device> batteries = new ArrayList<>();
         for (Device d : devices) {
             Double s = result.newStoredKwh().get(d.getId());
-            if (s != null) { d.setStoredKwh(s); batteries.add(d); }
+            if (s == null) continue;
+            double delta = s - d.getStoredKwh();                    // > 0 carregou, < 0 descarregou localmente
+            budget.put(d.getId(), new double[] {
+                    Math.max(0, d.getMaxDischargeKw() * hoursPerTick - Math.max(0, -delta)),
+                    Math.max(0, d.getMaxChargeKw() * hoursPerTick - Math.max(0, delta)) });
+            d.setStoredKwh(s);
+            batteries.add(d);
         }
         repo.saveAll(batteries);
+
         NodeBalance prev = last;
         last = result.balance();
         publisher.publish(t, tickEventType(prev, last), last);
@@ -62,25 +75,25 @@ public class NodeEngine {
         return last;
     }
 
-    /** Aplica a parte da alocação que mexe nas baterias deste nó. Respeita sempre a reserva mínima e a capacidade. Devolve {descarregado, carregado}. */
+    /** Aplica a parte da alocação que toca às baterias: reserva mínima, capacidade e orçamento de kW do tick. Devolve {descarregado, carregado}. */
     public synchronized double[] applyAllocation(NodeAllocation a) {
         double dischargeLeft = a.batteryDischargeKwh(), chargeLeft = a.batteryChargeKwh();
         double discharged = 0, charged = 0;
         List<Device> batteries = repo.findAll().stream()
                 .filter(d -> d.getType() == DeviceType.STORAGE && DeviceRules.operational(d)).toList();
         for (Device b : batteries) {
+            double[] bud = budget.getOrDefault(b.getId(), new double[] {0, 0});
             if (dischargeLeft > 0) {
-                double x = Math.min(dischargeLeft, Math.max(0, b.getStoredKwh() - b.getMinReserveKwh()));
+                double x = Math.min(Math.min(dischargeLeft, bud[0]), Math.max(0, b.getStoredKwh() - b.getMinReserveKwh()));
                 b.setStoredKwh(b.getStoredKwh() - x);
-                dischargeLeft -= x;
-                discharged += x;
+                bud[0] -= x; dischargeLeft -= x; discharged += x;
             }
             if (chargeLeft > 0) {
-                double y = Math.min(chargeLeft, Math.max(0, b.getCapacityKwh() - b.getStoredKwh()));
+                double y = Math.min(Math.min(chargeLeft, bud[1]), Math.max(0, b.getCapacityKwh() - b.getStoredKwh()));
                 b.setStoredKwh(b.getStoredKwh() + y);
-                chargeLeft -= y;
-                charged += y;
+                bud[1] -= y; chargeLeft -= y; charged += y;
             }
+            budget.put(b.getId(), bud);
         }
         repo.saveAll(batteries);
         lastAllocation = a;

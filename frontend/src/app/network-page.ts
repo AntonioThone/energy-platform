@@ -59,9 +59,9 @@ interface CentralForm {
                 </tr>
               }
               @if (n.central; as c) {
-                <tr class="central-row">
+                <tr class="central-row" [class.off]="!c.online">
                   <td class="mono">central</td>
-                  <td><span class="dot ok"></span>Reserva</td>
+                  <td><span class="dot" [class.ok]="c.online"></span>{{ c.online ? 'Reserva' : 'Indisponível' }}</td>
                   <td class="num">{{ fmt(c.state.productionKwh) }}</td>
                   <td class="num">—</td>
                   <td>
@@ -80,6 +80,7 @@ interface CentralForm {
         <section class="panel">
           <header class="panel-h"><h2>Central de produção e reserva</h2></header>
           @if (n.central; as c) {
+            @if (!c.online) { <p class="alert inset">Central indisponível: os défices que os nós não cubram ficam por satisfazer.</p> }
             <dl class="kv">
               <dt>Produção no intervalo</dt><dd>{{ fmt(c.state.productionKwh) }} kWh</dd>
               <dt>Energia armazenada</dt><dd>{{ fmt(c.state.storedKwh) }} kWh</dd>

@@ -47,6 +47,11 @@ public class CoordinatorEngine {
             publisher.publish("energy.system", id, "ENERGY_NODE_UNAVAILABLE", round.get(), Map.of("nodeId", id));
         }
 
+        if (state.markCentralOfflineIfStale(now, timeoutMs)) {
+            oplog.add("Central INDISPONÍVEL (sem estado há mais de " + timeoutMs / 1000 + " s) -> défices sem reserva central");
+            publisher.publish("energy.system", "central", "ENERGY_NODE_UNAVAILABLE", round.get(), Map.of("nodeId", "central"));
+        }
+
         List<NodeView> online = state.onlineNodes();
         if (online.isEmpty()) return;
 

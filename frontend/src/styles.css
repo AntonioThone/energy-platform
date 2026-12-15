@@ -115,3 +115,4 @@ details.cfg summary::-webkit-details-marker { display: none; }
 details.cfg summary::after { content: " ▾"; color: var(--muted); }
 details.cfg[open] summary::after { content: " ▴"; }
 details.cfg .form.compact { border-top: 0; padding-top: 0; }
+.alert.inset { margin: 12px 16px 0; }

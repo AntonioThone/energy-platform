@@ -13,7 +13,7 @@ export interface CentralState {
   productionKwh: number; storedKwh: number; storageCapacityKwh: number;
   minReserveKwh: number; supplyLimitKwh: number;
 }
-export interface CentralView { state: CentralState; lastSeq: number; lastSeenMillis: number; }
+export interface CentralView { state: CentralState; lastSeq: number; lastSeenMillis: number; online: boolean; }
 export type TransferKind = 'SURPLUS' | 'BATTERY' | 'CENTRAL' | 'CHARGE';
 export interface Transfer { from: string; to: string; kwh: number; kind: TransferKind; priority: number; }
 export interface AllocationResult {

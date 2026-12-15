@@ -1,0 +1,4 @@
+services:
+  gateway:
+    volumes:
+      - ./frontend/dist/frontend/browser:/usr/share/nginx/html:ro
