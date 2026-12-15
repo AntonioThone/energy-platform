@@ -91,6 +91,22 @@ public class NetworkState {
         return false;
     }
 
+    /** Remove da vista os nós indisponíveis há mais de removeAfterMs. Devolve os removidos. */
+    public List<String> evictOffline(long now, long removeAfterMs) {
+        List<String> removed = new ArrayList<>();
+        for (String id : nodes.keySet()) {
+            AtomicBoolean gone = new AtomicBoolean();
+            nodes.computeIfPresent(id, (k, v) -> {
+                if (!v.online() && now - v.lastSeenMillis() > removeAfterMs) { gone.set(true); return null; }
+                return v;
+            });
+            if (gone.get()) removed.add(id);
+        }
+        return removed;
+    }
+
+    public boolean remove(String id) { return nodes.remove(id) != null; }
+
     public List<NodeView> onlineNodes() {
         return nodes.values().stream().filter(NodeView::online)
                 .sorted(Comparator.comparing(NodeView::nodeId)).toList();

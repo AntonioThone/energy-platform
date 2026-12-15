@@ -26,16 +26,19 @@ public class CoordinatorEngine {
     private final EventPublisher publisher;
     private final OperationLog oplog;
     private final long timeoutMs;
+    private final long removeAfterMs;
     private final AtomicLong round = new AtomicLong();
     private volatile AllocationResult last;
 
     public CoordinatorEngine(NetworkState state, Allocator allocator, EventPublisher publisher, OperationLog oplog,
-                             @Value("${coordinator.node-timeout-ms:15000}") long timeoutMs) {
+                             @Value("${coordinator.node-timeout-ms:15000}") long timeoutMs,
+                             @Value("${coordinator.node-remove-ms:120000}") long removeAfterMs) {
         this.state = state;
         this.allocator = allocator;
         this.publisher = publisher;
         this.oplog = oplog;
         this.timeoutMs = timeoutMs;
+        this.removeAfterMs = removeAfterMs;
     }
 
     @Scheduled(fixedRateString = "${coordinator.round-ms:5000}", initialDelayString = "${coordinator.round-ms:5000}")
@@ -51,6 +54,9 @@ public class CoordinatorEngine {
             oplog.add("Central INDISPONÍVEL (sem estado há mais de " + timeoutMs / 1000 + " s) -> défices sem reserva central");
             publisher.publish("energy.system", "central", "ENERGY_NODE_UNAVAILABLE", round.get(), Map.of("nodeId", "central"));
         }
+
+        for (String id : state.evictOffline(now, removeAfterMs))
+            oplog.add("Nó " + id + " REMOVIDO da rede (indisponível há mais de " + removeAfterMs / 1000 + " s)");
 
         List<NodeView> online = state.onlineNodes();
         if (online.isEmpty()) return;
