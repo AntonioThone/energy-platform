@@ -2,6 +2,7 @@ x-spring: &spring
   environment: &spring-env
     SERVER_PORT: 8080
     KAFKA_BOOTSTRAP: kafka:19092
+    NODE_TIMEOUT_MS: 25000
   depends_on:
     kafka-init: { condition: service_completed_successfully }
   restart: unless-stopped
