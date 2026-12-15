@@ -1,6 +1,7 @@
 package ao.ucan.energy.coordinator.api;
 
 import ao.ucan.energy.coordinator.allocation.AllocationResult;
+import ao.ucan.energy.coordinator.allocation.ConfirmationTracker;
 import ao.ucan.energy.coordinator.engine.CoordinatorEngine;
 import ao.ucan.energy.coordinator.model.NodeView;
 import ao.ucan.energy.coordinator.state.NetworkState;
@@ -18,19 +19,21 @@ public class NetworkController {
     private final NetworkState state;
     private final CoordinatorEngine engine;
     private final OperationLog oplog;
+    private final ConfirmationTracker tracker;
 
-    public NetworkController(NetworkState state, CoordinatorEngine engine, OperationLog oplog) {
+    public NetworkController(NetworkState state, CoordinatorEngine engine, OperationLog oplog, ConfirmationTracker tracker) {
         this.state = state;
         this.engine = engine;
         this.oplog = oplog;
+        this.tracker = tracker;
     }
 
     @GetMapping("/network")
     public NetworkView network() {
-        return new NetworkView(state.allNodes(), state.centralView(), engine.lastAllocation(), state.stats());
+        return new NetworkView(state.allNodes(), state.centralView(), engine.lastAllocation(), state.stats(), tracker.stats());
     }
 
-    /** Remoção administrativa de um nó (usar depois de parar o contentor; se o nó continuar activo, volta a registar-se). */
+    /** Remoção administrativa de um nó (depois de parar o contentor; se o nó continuar activo, volta a registar-se). */
     @DeleteMapping("/network/nodes/{id}")
     public ResponseEntity<Void> removeNode(@PathVariable String id) {
         if (!state.remove(id)) return ResponseEntity.notFound().build();
@@ -42,5 +45,6 @@ public class NetworkController {
     public List<String> log() { return oplog.recent(); }
 
     public record NetworkView(List<NodeView> nodes, NetworkState.CentralView central,
-                              AllocationResult lastAllocation, NetworkState.Stats stats) { }
+                              AllocationResult lastAllocation, NetworkState.Stats stats,
+                              ConfirmationTracker.Stats confirmations) { }
 }

@@ -132,7 +132,9 @@ interface CentralForm {
 
       <p class="stats">
         Eventos aceites {{ n.stats.accepted }} · Duplicados ignorados {{ n.stats.duplicates }} ·
-        Fora de ordem descartados {{ n.stats.outOfOrder }} · Mensagens inválidas {{ n.stats.invalid }}
+        Fora de ordem descartados {{ n.stats.outOfOrder }} · Mensagens inválidas {{ n.stats.invalid }}<br>
+        Confirmações recebidas {{ n.confirmations?.confirmed ?? 0 }} · Divergências {{ n.confirmations?.divergences ?? 0 }} ·
+        Sem confirmação {{ n.confirmations?.missing ?? 0 }} · Última ronda fechada: {{ n.confirmations?.lastRound ?? '—' }}
       </p>
     } @else {
       <p class="muted">A ligar ao Coordinator…</p>

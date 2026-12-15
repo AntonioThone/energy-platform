@@ -23,6 +23,7 @@ export interface AllocationResult {
 export interface Stats { accepted: number; duplicates: number; outOfOrder: number; invalid: number; }
 export interface NetworkView {
   nodes: NodeView[]; central: CentralView | null; lastAllocation: AllocationResult | null; stats: Stats;
+  confirmations?: { confirmed: number; divergences: number; missing: number; lastRound: string };
 }
 
 export type DeviceType = 'CONSUMPTION' | 'PRODUCTION' | 'STORAGE';
