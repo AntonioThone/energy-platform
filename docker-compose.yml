@@ -1,0 +1,72 @@
+x-spring: &spring
+  environment: &spring-env
+    SERVER_PORT: 8080
+    KAFKA_BOOTSTRAP: kafka:19092
+  depends_on:
+    kafka-init: { condition: service_completed_successfully }
+  restart: unless-stopped
+
+services:
+  kafka:
+    image: apache/kafka:3.9.0
+    ports: ["9092:9092"]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:19092,EXTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: "-Xmx512m -Xms512m"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 10s
+      retries: 10
+
+  kafka-init:
+    image: apache/kafka:3.9.0
+    depends_on: { kafka: { condition: service_healthy } }
+    entrypoint: ["/bin/sh", "-c"]
+    command: |
+      "for t in energy.node.events energy.allocations energy.system; do
+         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists --topic $$t --partitions 3 --replication-factor 1;
+       done"
+
+  coordinator:
+    <<: *spring
+    build: ./coordinator
+    ports: ["8080:8080"]
+
+  central:
+    <<: *spring
+    build: ./central
+
+  node-a:
+    <<: *spring
+    build: ./consumer-node
+    environment: { <<: *spring-env, NODE_ID: node-a }
+    volumes: ["node-a-data:/app/data"]
+
+  node-b:
+    <<: *spring
+    build: ./consumer-node
+    environment: { <<: *spring-env, NODE_ID: node-b }
+    volumes: ["node-b-data:/app/data"]
+
+  gateway:
+    image: nginx:alpine
+    ports: ["8000:80"]
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./frontend/dist/frontend/browser:/usr/share/nginx/html:ro
+
+volumes:
+  node-a-data:
+  node-b-data:
