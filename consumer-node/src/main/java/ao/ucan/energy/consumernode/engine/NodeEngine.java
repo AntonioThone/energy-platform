@@ -28,6 +28,7 @@ public class NodeEngine {
     private final SnapshotPublisher publisher;
     private final int startHour;
     private final double hoursPerTick;
+    private final long tickMs;
     private final AtomicLong tick = new AtomicLong();
     private final Map<String, double[]> budget = new HashMap<>();   // id -> {descarga restante kWh, carga restante kWh}
     private volatile NodeBalance last;
@@ -35,12 +36,14 @@ public class NodeEngine {
 
     public NodeEngine(DeviceRepository repo, BalanceCalculator calculator, SnapshotPublisher publisher,
                       @Value("${sim.start-hour:8}") int startHour,
-                      @Value("${sim.hours-per-tick:1}") double hoursPerTick) {
+                      @Value("${sim.hours-per-tick:1}") double hoursPerTick,
+                      @Value("${sim.tick-ms:5000}") long tickMs) {
         this.repo = repo;
         this.calculator = calculator;
         this.publisher = publisher;
         this.startHour = startHour;
         this.hoursPerTick = hoursPerTick;
+        this.tickMs = tickMs;
     }
 
     @Scheduled(fixedRateString = "${sim.tick-ms:5000}")
@@ -106,7 +109,8 @@ public class NodeEngine {
     public NodeAllocation lastAllocation() { return lastAllocation; }
 
     private int hourOf(long t) {
-        return (int) Math.floorMod(startHour + (long) Math.floor(t * hoursPerTick), 24L);
+        long simHours = (long) Math.floor(System.currentTimeMillis() / (double) tickMs * hoursPerTick);
+        return (int) Math.floorMod(startHour + simHours, 24L);   // relógio comum: todos os nós vêem a mesma hora
     }
 
     private static String tickEventType(NodeBalance prev, NodeBalance b) {
