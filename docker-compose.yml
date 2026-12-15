@@ -60,6 +60,13 @@ services:
     environment: { <<: *spring-env, NODE_ID: node-b }
     volumes: ["node-b-data:/app/data"]
 
+  node-c:
+    <<: *spring
+    build: ./consumer-node
+    profiles: ["scale"]
+    environment: { <<: *spring-env, NODE_ID: node-c }
+    volumes: ["node-c-data:/app/data"]
+
   gateway:
     image: nginx:alpine
     ports: ["8000:80"]
@@ -70,3 +77,4 @@ services:
 volumes:
   node-a-data:
   node-b-data:
+  node-c-data:

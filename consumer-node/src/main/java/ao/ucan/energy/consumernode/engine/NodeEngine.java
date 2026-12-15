@@ -50,8 +50,9 @@ public class NodeEngine {
             if (s != null) { d.setStoredKwh(s); batteries.add(d); }
         }
         repo.saveAll(batteries);
+        NodeBalance prev = last;
         last = result.balance();
-        publisher.publish(t, tickEventType(last), last);
+        publisher.publish(t, tickEventType(prev, last), last);
     }
 
     public synchronized NodeBalance recalculate(String eventType) {
@@ -95,9 +96,11 @@ public class NodeEngine {
         return (int) Math.floorMod(startHour + (long) Math.floor(t * hoursPerTick), 24L);
     }
 
-    private static String tickEventType(NodeBalance b) {
-        if (b.deficitKwh() > 0) return "ENERGY_DEFICIT_DETECTED";
-        if (b.surplusKwh() > 0) return "ENERGY_SURPLUS_DETECTED";
+    private static String tickEventType(NodeBalance prev, NodeBalance b) {
+        boolean wasDeficit = prev != null && prev.deficitKwh() > 0;
+        boolean wasSurplus = prev != null && prev.surplusKwh() > 0;
+        if (b.deficitKwh() > 0) return wasDeficit ? "ENERGY_REQUEST_CREATED" : "ENERGY_DEFICIT_DETECTED";
+        if (b.surplusKwh() > 0) return wasSurplus ? "ENERGY_OFFER_CREATED" : "ENERGY_SURPLUS_DETECTED";
         return "ENERGY_CONSUMPTION_UPDATED";
     }
 }
