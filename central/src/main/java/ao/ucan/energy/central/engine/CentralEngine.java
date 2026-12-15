@@ -1,6 +1,9 @@
 package ao.ucan.energy.central.engine;
 
 import ao.ucan.energy.central.messaging.Messages.*;
+import ao.ucan.energy.central.persistence.CentralStateEntity;
+import ao.ucan.energy.central.persistence.CentralStateRepository;
+import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -15,14 +18,18 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Production & Reserve Central.
- * A cada tick: a produção não fornecida vai para a reserva; o que se forneceu acima da produção sai da reserva.
- * Nunca fornece abaixo da reserva mínima nem acima do limite de fornecimento (kW x horas do tick).
+ * - Estado persistente (H2 próprio, num volume): ao arrancar recupera a configuração e a energia armazenada.
+ * - A cada tick: a produção não fornecida vai para a reserva; o fornecido acima da produção sai da reserva.
+ * - Nunca fornece abaixo da reserva mínima nem acima do limite de fornecimento (kW x horas do tick).
  */
 @Slf4j
 @Service
 public class CentralEngine {
+    private static final long ID = 1L;
+
     private final KafkaTemplate<String, String> kafka;
     private final ObjectMapper json;
+    private final CentralStateRepository repo;
     private final double hoursPerTick;
     private final AtomicLong seq = new AtomicLong(System.currentTimeMillis());
     private final Set<String> seen = Collections.newSetFromMap(new LinkedHashMap<>() {
@@ -33,7 +40,7 @@ public class CentralEngine {
     private double pendingSuppliedKwh;
     private long tick;
 
-    public CentralEngine(KafkaTemplate<String, String> kafka, ObjectMapper json,
+    public CentralEngine(KafkaTemplate<String, String> kafka, ObjectMapper json, CentralStateRepository repo,
                          @Value("${central.production-capacity-kw:2}") double productionCapacityKw,
                          @Value("${central.storage-capacity-kwh:30}") double storageCapacityKwh,
                          @Value("${central.stored-kwh:15}") double storedKwh,
@@ -42,6 +49,7 @@ public class CentralEngine {
                          @Value("${sim.hours-per-tick:1}") double hoursPerTick) {
         this.kafka = kafka;
         this.json = json;
+        this.repo = repo;
         this.productionCapacityKw = productionCapacityKw;
         this.storageCapacityKwh = storageCapacityKwh;
         this.storedKwh = storedKwh;
@@ -50,12 +58,31 @@ public class CentralEngine {
         this.hoursPerTick = hoursPerTick;
     }
 
+    /** Ao arrancar: se já existe estado gravado, recupera-o; senão grava o estado inicial (das variáveis de ambiente). */
+    @PostConstruct
+    public synchronized void load() {
+        Optional<CentralStateEntity> saved = repo.findById(ID);
+        if (saved.isPresent()) {
+            CentralStateEntity e = saved.get();
+            productionCapacityKw = e.getProductionCapacityKw();
+            storageCapacityKwh = e.getStorageCapacityKwh();
+            storedKwh = e.getStoredKwh();
+            minReserveKwh = e.getMinReserveKwh();
+            supplyLimitKw = e.getSupplyLimitKw();
+            log.info("Estado da Central RECUPERADO da BD: {} kWh armazenados, limite {} kW", r(storedKwh), supplyLimitKw);
+        } else {
+            persist();
+            log.info("Estado inicial da Central gravado na BD");
+        }
+    }
+
     @Scheduled(fixedRateString = "${sim.tick-ms:5000}")
     public synchronized void onTick() {
         tick++;
         double production = productionCapacityKw * hoursPerTick;
         storedKwh = Math.max(0, Math.min(storageCapacityKwh, storedKwh + production - pendingSuppliedKwh));
         pendingSuppliedKwh = 0;
+        persist();
         send("energy.node.events", "ENERGY_STORAGE_UPDATED", state());
     }
 
@@ -69,7 +96,8 @@ public class CentralEngine {
         if (c.storageCapacityKwh() != null) storageCapacityKwh = c.storageCapacityKwh();
         if (c.minReserveKwh() != null) minReserveKwh = c.minReserveKwh();
         if (c.supplyLimitKw() != null) supplyLimitKw = c.supplyLimitKw();
-        log.info("Configuração da central alterada: {}", c);
+        persist();
+        log.info("Configuração da central alterada e gravada: {}", c);
         send("energy.node.events", "ENERGY_STORAGE_UPDATED", state());
     }
 
@@ -94,6 +122,17 @@ public class CentralEngine {
         } catch (Exception e) {
             log.warn("Mensagem inválida descartada: {}", e.getMessage());
         }
+    }
+
+    private void persist() {
+        CentralStateEntity e = new CentralStateEntity();
+        e.setId(ID);
+        e.setProductionCapacityKw(productionCapacityKw);
+        e.setStorageCapacityKwh(storageCapacityKwh);
+        e.setStoredKwh(storedKwh);
+        e.setMinReserveKwh(minReserveKwh);
+        e.setSupplyLimitKw(supplyLimitKw);
+        repo.save(e);
     }
 
     private void send(String topic, String eventType, Object payload) {

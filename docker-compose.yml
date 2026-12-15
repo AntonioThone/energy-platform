@@ -47,6 +47,7 @@ services:
   central:
     <<: *spring
     build: ./central
+    volumes: ["central-data:/app/data"]
 
   node-a:
     <<: *spring
@@ -75,3 +76,4 @@ volumes:
   node-a-data:
   node-b-data:
   node-c-data:
+  central-data:
