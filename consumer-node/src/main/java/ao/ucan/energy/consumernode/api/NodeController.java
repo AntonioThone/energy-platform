@@ -2,6 +2,7 @@ package ao.ucan.energy.consumernode.api;
 
 import ao.ucan.energy.consumernode.balance.NodeBalance;
 import ao.ucan.energy.consumernode.engine.NodeEngine;
+import ao.ucan.energy.consumernode.messaging.NodeAllocation;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -18,8 +19,8 @@ public class NodeController {
 
     @GetMapping("/node")
     public NodeInfo info() {
-        return new NodeInfo(nodeId, engine.currentTick(), engine.currentHour(), engine.lastBalance());
+        return new NodeInfo(nodeId, engine.currentTick(), engine.currentHour(), engine.lastBalance(), engine.lastAllocation());
     }
 
-    public record NodeInfo(String nodeId, long tick, int hourOfDay, NodeBalance balance) { }
+    public record NodeInfo(String nodeId, long tick, int hourOfDay, NodeBalance balance, NodeAllocation lastAllocation) { }
 }
