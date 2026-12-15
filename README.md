@@ -130,7 +130,7 @@ sequenceDiagram
   participant K as Kafka
   participant C as Coordinator
   B--xK: deixa de publicar (crash ou paragem)
-  C->>C: sem snapshot há > 15 s → offline
+  C->>C: sem snapshot há > 25 s → offline
   C->>K: ENERGY_NODE_UNAVAILABLE (energy.system)
   C->>C: rondas seguintes excluem o node-b; propostas pendentes → "NÃO confirmou"
   alt volta dentro de 2 min
@@ -250,7 +250,7 @@ Outras escolhas: **sem Eureka nem Spring Cloud Gateway** (a comunicação entre 
 - **Concorrência:** 3 threads de consumo no Coordinator (uma por partição) + 1 para confirmações; nos nós, API, tick e alocações em threads diferentes.
 - **Sincronização:** `ConcurrentHashMap.compute` por nó; um monitor por nó (D10); ronda de alocação numa só thread (D8).
 - **Falhas tratadas:**
-  - nó em baixo → detectado em ~15 s, excluído da alocação, reintegrado quando volta; removido da vista após 2 min (ou por `DELETE`);
+  - nó em baixo → detectado em ~25 s, excluído da alocação, reintegrado quando volta; removido da vista após 2 min (ou por `DELETE`);
   - Central em baixo → detectada ("Central INDISPONÍVEL"), défices passam a não satisfeitos; ao voltar recupera o estado da sua BD;
   - Coordinator reiniciado → estado reconstruído em ~1 tick; nós continuam autónomos entretanto;
   - Kafka em baixo → nós autónomos; reentregas tratadas pela deduplicação;
@@ -290,7 +290,7 @@ O manual detalhado de execução e testes está em [`docs/Manual de Instrucoes e
 | Unitários: confirmações | `ConfirmationTrackerTest` | divergência detectada; confirmação repetida ignorada; falta de confirmação registada |
 | Duplicados, atrasados, inválidos | `scripts/test-duplicate.sh` | +1 duplicado, +1 fora de ordem, +1 inválida; estado inalterado. Reentrega real do Kafka também observada e descartada |
 | Concorrência | `scripts/test-concurrency.sh 40` | 40 pedidos paralelos → 40 × 201, nenhuma alteração perdida |
-| Falha e recuperação | `scripts/test-failure.sh node-b` | indisponível em ~15 s; recuperado com os dispositivos persistidos |
+| Falha e recuperação | `scripts/test-failure.sh node-b` | indisponível em ~25 s; recuperado com os dispositivos persistidos |
 | Persistência da Central | `docker compose restart central` | estado e configuração (ex.: 23 kWh, limite 2,5 kW) recuperados da BD |
 | Remoção de nós | `scripts/remove-node.sh node-c` | `DELETE` 204; nó removido da vista; ao voltar, registado de novo |
 | Escala | `scripts/scale.sh` | node-c entra sem alterar código |
