@@ -9,10 +9,11 @@ import java.util.*;
 /**
  * Função pura (sem Kafka nem Spring na lógica).
  * 1) Fontes, por ordem: excedentes dos nós -> baterias dos nós (acima da reserva) -> Central (até ao limite de fornecimento).
- * 2) Os défices são servidos por prioridade em TODA a rede: primeiro todos os de prioridade 1, depois 2, depois 3.
- * 3) O que não é coberto fica como energia não satisfeita, por nó e por prioridade.
- * 4) O excedente que sobra carrega as baterias de outros nós (dentro do limite de carga).
- * Ordem determinística (nós ordenados por id): o mesmo estado dá sempre a mesma alocação.
+ * 2) Prioridade entre níveis: primeiro todos os P1 da rede, depois P2, depois P3.
+ * 3) Justiça dentro do mesmo nível: se a energia não chega, cada nó recebe a mesma PERCENTAGEM do seu défice
+ *    (passagem proporcional), e o que sobrar completa quem ficou aquém (passagem de complemento).
+ * 4) O que não é coberto fica como energia não satisfeita, por nó e por prioridade.
+ * 5) O excedente que sobra carrega as baterias de outros nós (dentro do limite de carga).
  */
 @Component
 public class Allocator {
@@ -39,19 +40,26 @@ public class Allocator {
         for (NodeView n : sorted) unmet.put(n.nodeId(), new TreeMap<>(Map.of(1, 0.0, 2, 0.0, 3, 0.0)));
 
         for (int p = 1; p <= 3; p++) {
+            Map<String, Double> need = new LinkedHashMap<>();
             for (NodeView n : sorted) {
-                double need = n.balance().deficitByPriority() == null ? 0
-                        : n.balance().deficitByPriority().getOrDefault(p, 0.0);
-                for (Source s : sources) {
-                    if (need <= EPS) break;
-                    if (s.remaining <= EPS || s.nodeId.equals(n.nodeId())) continue;
-                    double x = Math.min(need, s.remaining);
-                    s.remaining -= x;
-                    need -= x;
-                    transfers.add(new Transfer(s.nodeId, n.nodeId(), r(x), s.kind, p));
-                }
-                unmet.get(n.nodeId()).put(p, r(Math.max(0, need)));
+                Map<Integer, Double> dp = n.balance().deficitByPriority();
+                double d = dp == null ? 0 : dp.getOrDefault(p, 0.0);
+                if (d > EPS) need.put(n.nodeId(), d);
             }
+            if (need.isEmpty()) continue;
+
+            double totalNeed = need.values().stream().mapToDouble(Double::doubleValue).sum();
+            double totalAvailable = sources.stream().mapToDouble(s -> s.remaining).sum();
+            double ratio = Math.min(1.0, totalAvailable / totalNeed);
+
+            Map<String, Double> left = new LinkedHashMap<>();
+            for (Map.Entry<String, Double> e : need.entrySet())            // 1) passagem proporcional
+                left.put(e.getKey(), e.getValue() - draw(sources, e.getKey(), e.getValue() * ratio, p, transfers));
+            for (Map.Entry<String, Double> e : left.entrySet())            // 2) passagem de complemento
+                e.setValue(e.getValue() - draw(sources, e.getKey(), e.getValue(), p, transfers));
+
+            for (Map.Entry<String, Double> e : left.entrySet())
+                unmet.get(e.getKey()).put(p, r(Math.max(0, e.getValue())));
         }
 
         Map<String, Double> roomLeft = new HashMap<>();
@@ -76,6 +84,28 @@ public class Allocator {
 
         return new AllocationResult(round, List.copyOf(transfers), unmet,
                 r(totalSurplus), r(totalDeficit), r(fromCentral), r(unmetTotal));
+    }
+
+    /** Tira até 'amount' das fontes (nunca da própria fonte do destino). Junta transferências repetidas do mesmo par. Devolve o servido. */
+    private static double draw(List<Source> sources, String to, double amount, int p, List<Transfer> transfers) {
+        double need = amount, served = 0;
+        for (Source s : sources) {
+            if (need <= EPS) break;
+            if (s.remaining <= EPS || s.nodeId.equals(to)) continue;
+            double x = Math.min(need, s.remaining);
+            s.remaining -= x;
+            need -= x;
+            served += x;
+            int last = transfers.size() - 1;
+            Transfer prev = last >= 0 ? transfers.get(last) : null;
+            if (prev != null && prev.from().equals(s.nodeId) && prev.to().equals(to)
+                    && prev.kind().equals(s.kind) && prev.priority() == p) {
+                transfers.set(last, new Transfer(s.nodeId, to, r(prev.kwh() + x), s.kind, p));
+            } else {
+                transfers.add(new Transfer(s.nodeId, to, r(x), s.kind, p));
+            }
+        }
+        return served;
     }
 
     private static double r(double v) { return Math.round(v * 1000) / 1000.0; }

@@ -33,12 +33,22 @@ class AllocatorTest {
 
     @Test
     void insuficienciaServePrimeiroAPrioridade1EmTodaARede() {
+        // 1,0 kWh disponível; P1 pedido = 0,8 (b) + 0,5 (c) = 1,3 -> cada um recebe 1,0/1,3 ≈ 76,9 % do seu P1; P3 de b fica a zero
         var r = allocator.allocate(1, List.of(
                 node("a", 1.0, 0, 0), node("b", 0, 0.8, 0.5), node("c", 0, 0.5, 0)), null);
-        assertEquals(0.0, r.unmetByNode().get("b").get(1), 1e-9);
-        assertEquals(0.3, r.unmetByNode().get("c").get(1), 1e-9);
-        assertEquals(0.5, r.unmetByNode().get("b").get(3), 1e-9);
-        assertEquals(0.8, r.unmetKwh(), 1e-9);
+        assertEquals(0.185, r.unmetByNode().get("b").get(1), 1e-3);
+        assertEquals(0.115, r.unmetByNode().get("c").get(1), 1e-3);
+        assertEquals(0.5, r.unmetByNode().get("b").get(3), 1e-9);   // P3 só depois de P1 estar resolvido
+        assertEquals(0.8, r.unmetKwh(), 1e-3);
+    }
+
+    @Test
+    void empateNaMesmaPrioridadeDivideProporcionalmente() {
+        // Dois nós com 1 kWh de P1 cada e apenas 1 kWh disponível: 50 % para cada, seja qual for o nome
+        var r = allocator.allocate(1, List.of(
+                node("fonte", 1.0, 0, 0), node("zz-ultimo", 0, 1.0, 0), node("aa-primeiro", 0, 1.0, 0)), null);
+        assertEquals(0.5, r.unmetByNode().get("aa-primeiro").get(1), 1e-9);
+        assertEquals(0.5, r.unmetByNode().get("zz-ultimo").get(1), 1e-9);
     }
 
     @Test

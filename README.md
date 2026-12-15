@@ -207,7 +207,7 @@ Os tópicos são criados explicitamente pelo `kafka-init` (`auto.create.topics.e
 - **Balanço local (por nó):** a produção cobre o consumo → o excedente carrega as baterias locais (até à capacidade e ao limite de carga) → o défice descarrega as baterias locais (só acima da reserva mínima e dentro do limite de descarga) → o défice restante fica nas **prioridades mais baixas**.
 - **Alocação (Coordinator, função pura `Allocator`):**
   1. Fontes, por ordem: excedentes dos nós → baterias dos nós acima da reserva → Central (`min(limite de fornecimento, produção + reserva acima do mínimo)`).
-  2. Os défices são servidos por prioridade **em toda a rede**: primeiro todos os P1, depois P2, depois P3.
+  2. Os défices são servidos por prioridade **em toda a rede**: primeiro todos os P1, depois P2, depois P3. Dentro da mesma prioridade, se a energia não chega para todos, cada nó recebe a **mesma percentagem** do seu défice (nenhum nó é favorecido pelo nome).
   3. O que sobra é **energia não satisfeita**, indicada por nó e por prioridade.
   4. O excedente que ainda sobra carrega as baterias de outros nós.
   5. A ordem é determinística (nós ordenados por id): o mesmo estado produz sempre a mesma alocação.
@@ -226,6 +226,7 @@ Os tópicos são criados explicitamente pelo `kafka-init` (`auto.create.topics.e
 | D8 | Ingestão concorrente (3 partições/threads) e decisão num ciclo único sobre um snapshot | Alocar em cada evento: condições de corrida e resultados instáveis |
 | D9 | PROPOSED → CONFIRMED sem bloquear: o que não for aplicado é recalculado na ronda seguinte | Commit em duas fases: complexo e bloqueante para um benefício pequeno |
 | D10 | Um monitor por nó (`synchronized`): tick, API e alocações serializados | Sem sincronização: perdas de actualização na bateria |
+| D11 | Justiça dentro da mesma prioridade: divisão proporcional ao défice quando a energia não chega | Ordem fixa por nome: favorecia sempre o mesmo nó |
 
 Outras escolhas:
 - **Sem Eureka nem API Gateway Spring:** a comunicação entre serviços é por Kafka, que já desacopla produtores e consumidores, e a UI usa o Nginx.
