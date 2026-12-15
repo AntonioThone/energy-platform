@@ -283,6 +283,7 @@ xdg-open http://localhost:8000
 | Concorrência | `scripts/test-concurrency.sh 40` | 40 pedidos paralelos → 40 × 201, nenhuma alteração perdida |
 | Falha e recuperação | `scripts/test-failure.sh node-b` | indisponível em cerca de 15 s; recuperado com os dispositivos persistidos |
 | Escala / carga | `scripts/scale.sh` | node-c entra sem alterar código; 3 nós online |
+| **Carga** | `scripts/test-load.sh 200 50` | 10 000 eventos de 200 nós sintéticos, todos processados em 8,8 s: ~1 140 eventos/s (≈ 5 700 nós a 1 evento/5 s), CPU 73 %, memória estável (~275 MB) |
 
 ## 11. Guião das demonstrações obrigatórias
 
